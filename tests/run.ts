@@ -10,6 +10,9 @@ export const pixelPng = Buffer.from(
   'base64',
 )
 
+// The smallest valid GIF, for results that must stay a GIF on the way to disk.
+export const pixelGif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64')
+
 export type RunResult = { code: number; stdout: string; stderr: string }
 
 // Runs a skill script the way Claude does, with the generation SDK mocked out for generate-* skills.

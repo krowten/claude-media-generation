@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Vector graphics: Recraft V4.1 text-to-SVG and raster-to-SVG vectorization.
+// Vector graphics: text-to-SVG with Recraft V4.1 or GPT Image 2.6, and raster-to-SVG vectorization.
 // Argv in, a verified .svg file on disk out.
 import type { Model } from '../../../lib/models'
 
@@ -9,9 +9,14 @@ import { file, Image, write } from 'bun'
 import { fail, intArg, oneOf, oneSource } from '../../../lib/cli'
 import { download, exitOnError, firstFile, resumeRequest, runModel } from '../../../lib/provider'
 
-const MODELS = ['standard', 'pro'] as const
+const MODELS = ['standard', 'pro', 'gpt-image-2.6'] as const
 // `resume` only accepts this script's own models, so a mistyped key fails with a clear message.
-const RESUME_MODELS = ['recraft-svg', 'recraft-svg-pro', 'recraft-vectorize'] as const satisfies readonly Model[]
+const RESUME_MODELS = [
+  'recraft-svg',
+  'recraft-svg-pro',
+  'recraft-vectorize',
+  'gpt-image-2.6',
+] as const satisfies readonly Model[]
 const IMAGE_SIZES = ['square_hd', 'square', 'portrait_4_3', 'portrait_16_9', 'landscape_4_3', 'landscape_16_9'] as const
 
 // Input limits of Recraft vectorize. The API states them as strict inequalities:
@@ -23,10 +28,14 @@ const VECTORIZE_MAX_BYTES = 5_000_000 - 1
 
 type RGBColor = { r: number; g: number; b: number }
 
-function parseHexColor(hex: string): RGBColor {
+function hexColor(hex: string): string {
   const digits = /^#?([0-9a-f]{6})$/i.exec(hex.trim())?.[1]
   if (!digits) fail(`Invalid color: "${hex}". Use #RRGGBB hex, e.g. #1a73e8`)
-  const value = Number.parseInt(digits, 16)
+  return `#${digits.toLowerCase()}`
+}
+
+function rgbColor(hex: string): RGBColor {
+  const value = Number.parseInt(hexColor(hex).slice(1), 16)
   return { r: (value >> 16) & 0xff, g: (value >> 8) & 0xff, b: value & 0xff }
 }
 
@@ -49,6 +58,11 @@ async function saveSvg(sourceUrl: string, outputPath: string): Promise<void> {
   await write(outputPath, svg)
   console.log(`SVG saved to ${outputPath} (${Math.round(svg.length / 1024)}KB)`)
   console.log(`Result URL (temporary): ${sourceUrl}`)
+  if (/<text[\s>]/i.test(svg))
+    console.log(
+      'Note: this SVG has live <text>, drawn in whatever font the viewer has. For lettering that looks ' +
+        'the same everywhere, generate again asking for every letter as vector paths.',
+    )
 }
 
 // Fits the source into vectorize's size window, checking the final file rather than the original:
@@ -111,12 +125,29 @@ async function main() {
     const imageSize = values.width
       ? { width: intArg('width', values.width, 1, 14142), height: intArg('height', values.height, 1, 14142) }
       : oneOf('size', values.size, IMAGE_SIZES)
-    const colors = values.colors ? { colors: values.colors.split(',').map(parseHexColor) } : {}
-    const background = values.background ? { background_color: parseHexColor(values.background) } : {}
+    const palette = values.colors?.split(',')
 
-    const svgModel = model === 'pro' ? 'recraft-svg-pro' : 'recraft-svg'
+    // Recraft takes the palette and backdrop as parameters. GPT Image only reads the prompt, and
+    // unlike Recraft it can leave the background out altogether, which is what a logo or icon wants.
     const image = firstFile(
-      await runModel(svgModel, { prompt: values.prompt, image_size: imageSize, ...colors, ...background }),
+      model === 'gpt-image-2.6'
+        ? await runModel('gpt-image-2.6', {
+            prompt:
+              values.prompt +
+              (palette ? ` Use only these colors: ${palette.map(hexColor).join(', ')}.` : '') +
+              (values.background ? ` Solid ${hexColor(values.background)} background.` : ''),
+            image_size: imageSize,
+            output_format: 'svg',
+            quality: 'medium',
+            background: values.background ? 'opaque' : 'transparent',
+            num_images: 1,
+          })
+        : await runModel(model === 'pro' ? 'recraft-svg-pro' : 'recraft-svg', {
+            prompt: values.prompt,
+            image_size: imageSize,
+            ...(palette ? { colors: palette.map(rgbColor) } : {}),
+            ...(values.background ? { background_color: rgbColor(values.background) } : {}),
+          }),
     )
     if (!image?.url) fail('No SVG was generated. Try rephrasing the prompt.')
     await saveSvg(image.url, values.output)

@@ -4,6 +4,27 @@ All notable changes to this plugin are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] — 2026-12-08
+
+### Added
+
+- **GPT Image 2.6** in `generate-image` (`--model gpt-image-2.6`, for `generate` and `edit`) with
+  `--reasoning low|medium|high` for how much it plans before drawing. GPT Image 2.5 stays the
+  default: at `low` and `medium` quality 2.6 costs three to four times as much.
+- **Animated GIFs**: `generate` and `edit` with an `--output` ending in `.gif` return a short drawn
+  loop from GPT Image 2.6, from a prompt or from an existing picture. `--frames` (2–16) and
+  `--frame-duration` set its length and pace.
+- **`generate-svg --model gpt-image-2.6`**: SVG written by GPT Image 2.6, a few named shapes on a
+  transparent background, small enough to inline. `--colors` and `--background` go into the prompt.
+  Every saved SVG with live `<text>` now gets a note, since such lettering depends on the viewer's
+  fonts.
+
+### Changed
+
+- GPT Image 2.5 prices in the docs follow its measured token use: ~$0.006 at `low` and ~$0.013 at
+  `medium`.
+- Dependencies updated (`@fal-ai/client` 1.11).
+
 ## [1.0.0] — 2026-11-08
 
 First public release.

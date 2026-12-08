@@ -1,28 +1,31 @@
 #!/usr/bin/env bun
-// Image generation and editing: GPT Image 2.5, Nano Banana 2.1 and Bria background
-// removal. Argv in, a verified image file on disk out.
+// Image generation and editing: GPT Image 2.5 and 2.6 (which also animates GIFs), Nano Banana 2.1
+// and Bria background removal. Argv in, a verified image file on disk out.
 import type { Model as ModelKey } from '../../../lib/models'
 import type { ResultFile } from '../../../lib/provider'
 
 import { parseArgs } from 'node:util'
-import { Image } from 'bun'
+import { Image, write } from 'bun'
 
 import { fail, intArg, oneOf, oneSource } from '../../../lib/cli'
 import { download, exitOnError, firstFile, localImage, resumeRequest, runModel } from '../../../lib/provider'
 
 const ASPECT_RATIOS = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'] as const
-const MODELS = ['gpt-image-2.5', 'nano-banana-2.1'] as const
+const MODELS = ['gpt-image-2.5', 'gpt-image-2.6', 'nano-banana-2.1'] as const
 // `resume` only accepts this script's own models, so a mistyped key fails with a clear message.
 const RESUME_MODELS = [
   'gpt-image-2.5',
   'gpt-image-2.5-edit',
+  'gpt-image-2.6',
+  'gpt-image-2.6-edit',
   'nano-banana-2.1',
   'nano-banana-2.1-edit',
   'remove-background',
 ] as const satisfies readonly ModelKey[]
 const QUALITIES = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 const RESOLUTIONS = ['1K', '2K', '4K'] as const
-const IMAGE_FORMATS = ['jpeg', 'png', 'webp'] as const
+const REASONING = ['low', 'medium', 'high'] as const
+const IMAGE_FORMATS = ['jpeg', 'png', 'webp', 'gif'] as const
 
 type AspectRatio = (typeof ASPECT_RATIOS)[number]
 type Model = (typeof MODELS)[number]
@@ -41,19 +44,60 @@ function gptImageSize(aspectRatio: AspectRatio): { width: number; height: number
   return { width: w * unit * 16, height: h * unit * 16 }
 }
 
+// A GIF is billed as one sheet holding every frame, so frames stay near 512x512 worth of pixels.
+// Both edges must be multiples of 16, like every GPT Image size.
+const GIF_FRAME_PIXELS = 512 * 512
+
+function gifFrameSize(width: number, height: number): { width: number; height: number } {
+  const scale = Math.sqrt(GIF_FRAME_PIXELS / (width * height))
+  const snap = (side: number) => Math.max(16, Math.round((side * scale) / 16) * 16)
+  return { width: snap(width), height: snap(height) }
+}
+
+// Only gpt-image-2.6 animates, so a .gif output picks it unless another model was named.
+function modelFor(modelFlag: string | undefined, format: ImageFormat): Model {
+  return oneOf('model', modelFlag ?? (format === 'gif' ? 'gpt-image-2.6' : 'gpt-image-2.5'), MODELS)
+}
+
 // Each model has one knob for quality and cost: GPT Image its quality tier, Nano Banana its
 // output resolution. Passing the other model's knob is an error, not a silent no-op.
 function modelSettings(
   model: Model,
   quality: string | undefined,
   resolution: string | undefined,
-): { quality: Quality } | { resolution: Resolution } {
-  if (quality !== undefined && model !== 'gpt-image-2.5') fail('--quality only applies to --model gpt-image-2.5')
+  reasoning: string | undefined,
+): { quality: Quality; reasoning_effort?: (typeof REASONING)[number] } | { resolution: Resolution } {
+  if (quality !== undefined && model === 'nano-banana-2.1') fail('--quality only applies to the gpt-image models')
   if (resolution !== undefined && model !== 'nano-banana-2.1')
     fail('--resolution only applies to --model nano-banana-2.1')
-  return model === 'gpt-image-2.5'
-    ? { quality: oneOf('quality', quality ?? 'medium', QUALITIES) }
-    : { resolution: oneOf('resolution', resolution ?? '1K', RESOLUTIONS) }
+  if (reasoning !== undefined && model !== 'gpt-image-2.6') fail('--reasoning only applies to --model gpt-image-2.6')
+  if (model === 'nano-banana-2.1') return { resolution: oneOf('resolution', resolution ?? '1K', RESOLUTIONS) }
+  return {
+    quality: oneOf('quality', quality ?? 'medium', QUALITIES),
+    ...(reasoning !== undefined ? { reasoning_effort: oneOf('reasoning', reasoning, REASONING) } : {}),
+  }
+}
+
+// The request fields of an animated GIF, or nothing for a still. Flags that only mean something
+// for one of the two are refused for the other before anything is paid for.
+function animation(
+  format: ImageFormat,
+  model: Model,
+  flags: { frames?: string; 'frame-duration'?: string; 'output-quality'?: string; 'max-width'?: string },
+): { output_format: 'gif'; frame_count: number; frame_duration_ms: number } | undefined {
+  if (format !== 'gif') {
+    if (flags.frames !== undefined || flags['frame-duration'] !== undefined)
+      fail('--frames and --frame-duration need a .gif output')
+    return undefined
+  }
+  if (model !== 'gpt-image-2.6') fail(`A .gif output needs --model gpt-image-2.6; ${model} only makes still images`)
+  if (flags['output-quality'] !== undefined || flags['max-width'] !== undefined)
+    fail("--output-quality and --max-width don't apply to a .gif: it is saved as the model returns it")
+  return {
+    output_format: 'gif',
+    frame_count: intArg('frames', flags.frames, 2, 16) ?? 9,
+    frame_duration_ms: intArg('frame-duration', flags['frame-duration'], 20, 2000) ?? 200,
+  }
 }
 
 async function generateImage(
@@ -61,12 +105,13 @@ async function generateImage(
   aspectRatio: AspectRatio,
   model: Model,
   settings: ReturnType<typeof modelSettings>,
+  gif: ReturnType<typeof animation>,
 ): Promise<ResultFile | undefined> {
-  if (model === 'gpt-image-2.5')
-    return firstFile(
-      await runModel('gpt-image-2.5', { prompt, image_size: gptImageSize(aspectRatio), num_images: 1, ...settings }),
-    )
-  return firstFile(await runModel('nano-banana-2.1', { prompt, aspect_ratio: aspectRatio, num_images: 1, ...settings }))
+  if (model === 'nano-banana-2.1')
+    return firstFile(await runModel(model, { prompt, aspect_ratio: aspectRatio, num_images: 1, ...settings }))
+  const [w = 1, h = 1] = aspectRatio.split(':').map(Number)
+  const imageSize = gif ? gifFrameSize(w, h) : gptImageSize(aspectRatio)
+  return firstFile(await runModel(model, { prompt, image_size: imageSize, num_images: 1, ...settings, ...gif }))
 }
 
 // Appended to the prompt when generating for background removal: a flat
@@ -84,10 +129,11 @@ async function removeBackgroundFromUrl(imageUrl: string, keep?: string): Promise
 function outputFormat(outputPath: string, formatFlag: string | undefined, needsAlpha = false): ImageFormat {
   const ext = outputPath.split('.').pop()?.toLowerCase()
   const format = ext === 'jpg' ? 'jpeg' : IMAGE_FORMATS.find(f => f === ext)
-  if (!format) fail(`--output must end in .jpg, .jpeg, .png or .webp, got ${outputPath}`)
+  if (!format) fail(`--output must end in .jpg, .jpeg, .png, .webp or .gif, got ${outputPath}`)
   if (formatFlag !== undefined && oneOf('format', formatFlag, IMAGE_FORMATS) !== format)
     fail(`--format ${formatFlag} conflicts with the .${ext} extension of --output`)
-  if (needsAlpha && format === 'jpeg') fail('JPEG has no transparency — use a .png or .webp output for a cutout')
+  if (needsAlpha && format !== 'png' && format !== 'webp')
+    fail(`A cutout needs a .png or .webp output: ${format.toUpperCase()} can't hold its transparency`)
   return format
 }
 
@@ -98,7 +144,15 @@ async function saveImage(
 ): Promise<{ width: number; height: number; bytes: number; format: string }> {
   const bytes = await download(sourceUrl)
   let img = new Image(bytes)
-  const { width, height } = await img.metadata().catch(() => fail(`The file at ${sourceUrl} is not an image`))
+  const source = await img.metadata().catch(() => fail(`The file at ${sourceUrl} is not an image`))
+  const { width, height } = source
+
+  // Re-encoding would keep only the first frame, so an animation is written as it arrived.
+  if (opts.format === 'gif') {
+    if (source.format !== 'gif')
+      fail(`The file at ${sourceUrl} is a still ${source.format}, not an animation — save it as .png or .webp`)
+    return { width, height, bytes: await write(outputPath, bytes), format: 'gif' }
+  }
 
   if (opts.matchSize) {
     // Shrinking to the source size is safe; stretching to another aspect ratio or upscaling
@@ -147,10 +201,13 @@ async function main() {
       options: {
         prompt: { type: 'string' },
         output: { type: 'string' },
-        model: { type: 'string', default: 'gpt-image-2.5' },
+        model: { type: 'string' },
         'aspect-ratio': { type: 'string', default: '1:1' },
         quality: { type: 'string' },
         resolution: { type: 'string' },
+        reasoning: { type: 'string' },
+        frames: { type: 'string' },
+        'frame-duration': { type: 'string' },
         'remove-background': { type: 'boolean', default: false },
         format: { type: 'string' },
         'output-quality': { type: 'string' },
@@ -158,10 +215,11 @@ async function main() {
       },
     })
     if (!values.prompt || !values.output) fail('generate requires --prompt and --output')
-    const model = oneOf('model', values.model, MODELS)
-    const aspectRatio = oneOf('aspect-ratio', values['aspect-ratio'], ASPECT_RATIOS)
-    const settings = modelSettings(model, values.quality, values.resolution)
     const format = outputFormat(values.output, values.format, values['remove-background'])
+    const model = modelFor(values.model, format)
+    const aspectRatio = oneOf('aspect-ratio', values['aspect-ratio'], ASPECT_RATIOS)
+    const settings = modelSettings(model, values.quality, values.resolution, values.reasoning)
+    const gif = animation(format, model, values)
     const outputQuality = intArg('output-quality', values['output-quality'], 1, 100)
     const maxWidth = intArg('max-width', values['max-width'], 1, 16384)
 
@@ -170,7 +228,7 @@ async function main() {
       prompt = `${prompt}. ${BG_REMOVAL_PROMPT_HINT}`
     }
 
-    let result = await generateImage(prompt, aspectRatio, model, settings)
+    let result = await generateImage(prompt, aspectRatio, model, settings, gif)
     if (!result?.url) fail('No image was generated. Try rephrasing the prompt.')
 
     if (values['remove-background']) {
@@ -196,9 +254,12 @@ async function main() {
         source: { type: 'string' },
         'image-url': { type: 'string' },
         output: { type: 'string' },
-        model: { type: 'string', default: 'gpt-image-2.5' },
+        model: { type: 'string' },
         quality: { type: 'string' },
         resolution: { type: 'string' },
+        reasoning: { type: 'string' },
+        frames: { type: 'string' },
+        'frame-duration': { type: 'string' },
         'no-match-source-size': { type: 'boolean', default: false },
         format: { type: 'string' },
         'output-quality': { type: 'string' },
@@ -206,23 +267,27 @@ async function main() {
     })
     if (!values.prompt || !values.output) fail('edit requires --prompt and --output')
     oneSource('edit', values.source, values['image-url'])
-    const model = oneOf('model', values.model, MODELS)
-    const settings = modelSettings(model, values.quality, values.resolution)
     const format = outputFormat(values.output, values.format)
+    const model = modelFor(values.model, format)
+    const settings = modelSettings(model, values.quality, values.resolution, values.reasoning)
+    const gif = animation(format, model, values)
     const outputQuality = intArg('output-quality', values['output-quality'], 1, 100)
 
     const local = values.source ? await localImage(values.source) : undefined
-    const input = { prompt: values.prompt, image_urls: [values['image-url'] ?? local!.dataUri] }
     const edited = firstFile(
-      await runModel(model === 'gpt-image-2.5' ? 'gpt-image-2.5-edit' : 'nano-banana-2.1-edit', {
-        ...input,
+      await runModel(`${model}-edit`, {
+        prompt: values.prompt,
+        image_urls: [values['image-url'] ?? local!.dataUri],
         ...settings,
+        ...gif,
+        // Frames follow the source's shape; a URL source leaves the size to the model.
+        ...(gif && local ? { image_size: gifFrameSize(local.width, local.height) } : {}),
       }),
     )
     if (!edited?.url) fail('No image was returned. Try rephrasing the edit instruction.')
 
     const matchSize =
-      local && !values['no-match-source-size'] ? { width: local.width, height: local.height } : undefined
+      local && !gif && !values['no-match-source-size'] ? { width: local.width, height: local.height } : undefined
     const saved = await saveImage(edited.url, values.output, { format, quality: outputQuality, matchSize })
     report('Edited image saved to', values.output, edited.url, saved)
     return

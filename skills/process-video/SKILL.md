@@ -11,6 +11,9 @@ Purely local — no network, no API key. Requires `ffmpeg` (and `ffprobe`, which
 PATH; if it's missing the script exits with per-OS install instructions — relay them to the user
 instead of hunting for a workaround.
 
+An animated GIF works as a `--source` everywhere a video does: `sheet` to look at its frames, `encode`
+to turn it into a looping WebM or MP4 a fraction of its size.
+
 ```
 bun ${CLAUDE_SKILL_DIR}/scripts/process-video.ts <command> ...
 ```

@@ -4,6 +4,8 @@
 export const ENDPOINTS = {
   'gpt-image-2.5': 'openai/gpt-image-2.5/sunburst/text-to-image',
   'gpt-image-2.5-edit': 'openai/gpt-image-2.5/sunburst/edit',
+  'gpt-image-2.6': 'openai/gpt-image-2.6/sunburst/text-to-image',
+  'gpt-image-2.6-edit': 'openai/gpt-image-2.6/sunburst/edit',
   'nano-banana-2.1': 'google/nano-banana-2.1',
   'nano-banana-2.1-edit': 'google/nano-banana-2.1/edit',
   'remove-background': 'fal-ai/bria/background/remove',

@@ -2,15 +2,15 @@
 
 Image, SVG and video generation for Claude Code. Claude can't generate images on its own, and this
 plugin adds that. Ask for a hero image, an SVG logo or a looping background video, and Claude Code
-writes the file into your project. Generation runs on fal.ai (GPT Image 2.5, Nano Banana 2.1, Recraft,
+writes the file into your project. Generation runs on fal.ai (GPT Image 2.5 and 2.6, Nano Banana 2.1, Recraft,
 MiniMax H3 Max, Kling, Seedance, Veo); resizing, conversion and compression run locally, so the result is ready to ship.
 
 <img width="960" alt="Claude Code on the left generates a looping hero video and an SVG logo from one prompt; the coffee shop page on the right fills in as the files arrive" src="https://github.com/user-attachments/assets/6243e8c4-3003-4da8-b7a1-cba295910f29" />
 
 | Skill | What it does |
 | --- | --- |
-| `generate-image` | Generate images from a prompt with GPT Image 2.5 or Nano Banana 2.1, edit an existing image, remove backgrounds |
-| `generate-svg` | Generate real SVG logos, icons and illustrations with Recraft V4.1, vectorize a raster image |
+| `generate-image` | Generate images from a prompt with GPT Image 2.5, 2.6 or Nano Banana 2.1, edit an existing image, remove backgrounds, make short animated GIFs |
+| `generate-svg` | Generate real SVG logos, icons and illustrations with Recraft V4.1 or GPT Image 2.6, vectorize a raster image |
 | `generate-video` | Text-to-video, image-to-video, transitions, multi-keyframe clips and seamless loops with MiniMax H3 Max, Kling 4 or Seedance 2.5, extend a clip with Veo 3.1 |
 | `process-image` | Resize, convert to WebP/AVIF, rotate/flip, adjust colors, blur-up placeholders, PNGs and favicons from SVG. Free and offline |
 | `process-video` | Poster frames, WebM/AV1 encodes, compression, trims, seamless loops, frame sequences for scroll and cursor animation, reverse/ping-pong, joins. Free and offline (ffmpeg) |
@@ -33,6 +33,8 @@ You don't have to name a skill: Claude picks one from what you ask, for example:
 - "Make a hero image for this landing page": image generation with GPT Image 2.5.
 - "Generate it with Nano Banana in 4K": name a model and Claude uses it.
 - "Draw an SVG logo in our brand colors": vector paths from Recraft that you can edit in Figma.
+- "Make our mascot wave, as a GIF": a short drawn loop from GPT Image 2.6, from a prompt or from the
+  picture you already have.
 - "Turn this hero image into a looping background video": a seamless loop made with MiniMax H3 Max.
 - "Make the product come apart as the user scrolls": stills of each state, a keyframed clip, and a
   frame sequence the page draws on a canvas.
@@ -101,12 +103,15 @@ relying on them:
 
 | Operation | Approx. price |
 | --- | --- |
-| Image with `gpt-image-2.5` (default, `--quality medium`) | ~$0.01 / image (`low` ~$0.005, `high` ~$0.05, `max` ~$0.21) |
+| Image with `gpt-image-2.5` (default, `--quality medium`) | ~$0.013 / image (`low` ~$0.006, `high` ~$0.05, `max` ~$0.21) |
+| Image with `gpt-image-2.6` | ~$0.04 / image at `medium` (`low` ~$0.025, `high` ~$0.05, `max` ~$0.21) |
+| Animated GIF (`gpt-image-2.6`, 9 frames) | ~$0.06 at `medium` (~$0.04 at `low`) |
 | Image with `nano-banana-2.1` | ~$0.04 / image at 1K (~$0.06 at 2K, ~$0.13 at 4K) |
 | `remove-background` (Bria RMBG 2.0) | ~$0.018 / image |
 | `remove-background --keep` | ~$0.03 / image |
 | SVG `generate` (Recraft V4.1) | $0.08 / image |
 | SVG `generate --model pro` (Recraft V4.1 Pro) | $0.30 / image |
+| SVG `generate --model gpt-image-2.6` | ~$0.06–0.10 / image, billed by tokens |
 | `vectorize` (Recraft) | $0.01 / image |
 | Video with `h3-max` (default) | ~$0.16 / second at 1080p (~$0.08 at 768p) |
 | Video with `kling-4` | ~$0.24 / second at 1080p (~$0.16 at 720p) |
@@ -155,18 +160,20 @@ These are the CLIs Claude runs. You rarely need them directly, but they list eve
 
 ### `generate-image`: AI image generation, editing and background removal
 
-Generates and edits raster images with GPT Image 2.5 (the default) or Nano Banana 2.1, and removes
-backgrounds with Bria RMBG 2.0.
+Generates and edits raster images with GPT Image 2.5 (the default), GPT Image 2.6 or Nano Banana 2.1,
+removes backgrounds with Bria RMBG 2.0, and makes short animated GIFs with GPT Image 2.6.
 
 ```sh
 generate-image.ts generate --prompt "<description>" --output <path>
-  [--model gpt-image-2.5|nano-banana-2.1] [--aspect-ratio 1:1|2:3|3:2|3:4|4:3|4:5|5:4|9:16|16:9|21:9]
-  [--quality low|medium|high|xhigh|max] [--resolution 1K|2K|4K] [--remove-background]
-  [--format jpeg|png|webp] [--output-quality 1-100] [--max-width N]
+  [--model gpt-image-2.5|gpt-image-2.6|nano-banana-2.1] [--aspect-ratio 1:1|2:3|3:2|3:4|4:3|4:5|5:4|9:16|16:9|21:9]
+  [--quality low|medium|high|xhigh|max] [--resolution 1K|2K|4K] [--reasoning low|medium|high]
+  [--remove-background] [--format jpeg|png|webp] [--output-quality 1-100] [--max-width N]
+  [--frames 2-16] [--frame-duration 20-2000]
 
 generate-image.ts edit --prompt "<what to change>" --output <path>
-  (--source <path> | --image-url <url>) [--model gpt-image-2.5|nano-banana-2.1]
-  [--quality …] [--resolution …] [--no-match-source-size] [--format jpeg|png|webp] [--output-quality 1-100]
+  (--source <path> | --image-url <url>) [--model gpt-image-2.5|gpt-image-2.6|nano-banana-2.1]
+  [--quality …] [--resolution …] [--reasoning …] [--no-match-source-size] [--format jpeg|png|webp]
+  [--output-quality 1-100] [--frames 2-16] [--frame-duration 20-2000]
 
 generate-image.ts remove-background --output <path>.png|.webp
   (--source <path> | --image-url <url>) [--format png|webp] [--output-quality 1-100] [--max-width N]
@@ -176,10 +183,20 @@ generate-image.ts resume --model <key> --request-id <id> --output <path>
 ```
 
 The output extension (`.jpg`, `.png`, `.webp`) sets the encoding, and `--format`, if given, has to
-match it. `--quality` works with `gpt-image-2.5` only and `--resolution` with `nano-banana-2.1`
-only; passing either to the other model is an error. GPT Image 2.5 is the top-ranked model for
-generation and editing and costs about a cent per image at medium quality; Nano Banana 2.1 is the
-choice for 2K/4K output and for keeping one character or product consistent across images.
+match it. `--quality` works with the GPT Image models only and `--resolution` with `nano-banana-2.1`
+only; passing either to the other model is an error. GPT Image 2.5 costs about a cent per image at
+medium quality and is the default. GPT Image 2.6 ranks first for generation and editing but costs
+three to four times as much at `low` and `medium` (the same from `high` up), so Claude keeps it for
+high-quality renders, dense text and GIFs; `--reasoning` sets how much it plans before drawing. Nano
+Banana 2.1 is the choice for 2K/4K output and for keeping one character or product consistent across
+images.
+
+An `--output` ending in `.gif` makes `generate` and `edit` return an animation from GPT Image 2.6: 2
+to 16 drawn frames of about 512 px (`--frames`, 9 by default) shown for `--frame-duration`
+milliseconds each (200 by default). `generate` draws it from the prompt and `edit` animates an
+existing picture. It suits a mascot, sticker, icon or loader; for footage use `generate-video`. The
+GIF is saved as the model returned it, and `process-video encode` turns it into a looping WebM about
+a tenth of the size.
 
 `remove-background` works on any existing photo, people included. When a picture has several
 subjects, `--keep "only the woman on the left"` tells the model in plain words what to cut out.
@@ -191,11 +208,14 @@ generations never share a face, product or scene.
 
 Recraft V4.1 produces real SVG with editable paths and layers that go straight into HTML, Figma or
 Illustrator. Use it for logos, icons, favicons and flat illustrations that have to stay sharp at any
-size.
+size. `--model gpt-image-2.6` has GPT Image 2.6 write the SVG instead: a few named shapes in a
+kilobyte or two on a transparent background, good for a mark or icon that is inlined into a page.
+Its lettering is live `<text>` unless the prompt asks for letters as paths, and the script says so
+when it saves such a file.
 
 ```sh
 generate-svg.ts generate --prompt "<description>" --output <path>.svg
-  [--model standard|pro] [--size square_hd|square|portrait_4_3|portrait_16_9|landscape_4_3|landscape_16_9]
+  [--model standard|pro|gpt-image-2.6] [--size square_hd|square|portrait_4_3|portrait_16_9|landscape_4_3|landscape_16_9]
   [--width N --height N] [--colors "#RRGGBB,#RRGGBB"] [--background "#RRGGBB"]
 
 generate-svg.ts vectorize (--source <path> | --image-url <url>) --output <path>.svg

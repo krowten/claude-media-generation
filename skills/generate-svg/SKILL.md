@@ -1,12 +1,12 @@
 ---
 name: generate-svg
-description: Generate true SVG vector graphics from a text prompt (Recraft V4.1) or convert an existing raster image to SVG (Recraft vectorize) via fal.ai — logos, icons, flat illustrations, brand marks, favicons, spot art that must stay sharp at any size. Use whenever the user asks for an SVG, a vector version of an image, a scalable logo/icon, or artwork destined for Figma/Illustrator — even if they don't say "fal.ai" or name a model. Prefer it over hand-writing SVG markup for anything that should look designed (a logo, brand mark, illustration); hand-write only simple geometric shapes, UI icons or diagrams the user wants as editable code. For raster images (photos, hero shots) use generate-image instead.
+description: Generate true SVG vector graphics from a text prompt (Recraft V4.1 or GPT Image 2.6) or convert an existing raster image to SVG (Recraft vectorize) via fal.ai — logos, icons, flat illustrations, brand marks, favicons, spot art that must stay sharp at any size. Use whenever the user asks for an SVG, a vector version of an image, a scalable logo/icon, or artwork destined for Figma/Illustrator — even if they don't say "fal.ai" or name a model. Prefer it over hand-writing SVG markup for anything that should look designed (a logo, brand mark, illustration); hand-write only simple geometric shapes, UI icons or diagrams the user wants as editable code. For raster images (photos, hero shots) use generate-image instead.
 compatibility: Claude Code with Bun 1.4 or later and a fal.ai API key in FAL_KEY.
 ---
 
 # generate-svg
 
-Wraps fal.ai's Recraft vector endpoints behind one CLI: `${CLAUDE_SKILL_DIR}/scripts/generate-svg.ts`.
+Wraps fal.ai's vector endpoints (Recraft and GPT Image 2.6) behind one CLI: `${CLAUDE_SKILL_DIR}/scripts/generate-svg.ts`.
 Requires a fal.ai key in `FAL_KEY` (same key as the other generation skills) — if it's missing the
 script exits with a clear error, ask the user to export it in their shell — never ask them to paste the key into the chat.
 
@@ -27,7 +27,7 @@ straight into HTML via `<img>`/inline `<svg>`, and into Figma or Illustrator for
 
 ```
 generate-svg.ts generate --prompt "<description>" --output <path>.svg
-  [--model standard|pro] [--size square_hd|square|portrait_4_3|portrait_16_9|landscape_4_3|landscape_16_9]
+  [--model standard|pro|gpt-image-2.6] [--size square_hd|square|portrait_4_3|portrait_16_9|landscape_4_3|landscape_16_9]
   [--width N --height N] [--colors "#RRGGBB,#RRGGBB,..."] [--background "#RRGGBB"]
 ```
 
@@ -35,10 +35,25 @@ generate-svg.ts generate --prompt "<description>" --output <path>.svg
 |---|---|---|
 | `standard` (default, Recraft V4.1) | \$0.08/image | logos, icons, flat illustrations, favicons — nearly everything |
 | `pro` (Recraft V4.1 Pro) | \$0.30/image | large-format poster art, complex multi-object scenes with fine detail |
+| `gpt-image-2.6` | ~\$0.06–0.10, billed by tokens | a mark or icon that goes straight into a page or gets edited as code: a few named shapes in 1–5 KB, no background plate. Slower (about a minute against ten seconds) |
+
+**If the user names a model, use it.** The two families return different kinds of file:
+
+- **Recraft** traces a finished drawing: many anonymous paths, lettering always as outlines, a
+  backdrop rectangle behind the art and wide margins around it (see the note on `<metadata>` below).
+  It is the safer choice for an illustration with many parts, and it takes the palette as a parameter.
+- **GPT Image 2.6** has a language model write the SVG from a reference picture: a handful of paths
+  with readable `id`s on a transparent background, small enough to inline. Its lettering comes back
+  as live `<text>` in a system font unless the prompt asks for every letter as vector paths — ask for
+  that whenever the file holds a wordmark, or the name changes typeface from one machine to the next.
+  The script prints a note when the saved file has live text.
 
 `--colors` pins the palette to brand colors and `--background` sets the backdrop — pass the site's
-actual hex values instead of describing colors in the prompt; it's far more reliable. `--width`/
-`--height` take exact pixel values as the design size (the SVG itself scales freely).
+actual hex values instead of describing colors in the prompt; it's far more reliable. With
+`gpt-image-2.6` both are written into the prompt for you, and leaving `--background` out gives a
+transparent background. `--width`/`--height` take exact pixel values as the design size (the SVG
+itself scales freely); with `gpt-image-2.6` both must be multiples of 16 and add up to between 0.65
+and 8.3 megapixels, so prefer `--size`.
 
 Prompt for **flat, graphic** subject matter: "minimal line icon of…", "flat geometric illustration
 of…", "logo mark, two colors". Photorealism prompts produce a bad fit for vector output — that's
@@ -69,8 +84,11 @@ external links it is not saved and the command fails — generate again with a d
 
 To look at the result, or to make a PNG, favicon or social image from it, use the process-image skill:
 it renders `.svg` sources (`process-image.ts resize --source logo.svg --output logo.png --width 512`).
+A preview made only to look at goes in the project's work folder: `media-generation/` inside the
+project's own scratch folder if it has one (`.scratch/`, `tmp/`), otherwise `.media-generation/`
+holding a `.gitignore` that contains `*`. Never `/tmp` or a folder next to the project.
 
-`generate` output carries a C2PA provenance manifest in its `<metadata>` element (it marks the file as
+Recraft `generate` output carries a C2PA provenance manifest in its `<metadata>` element (it marks the file as
 AI-generated) that can be two thirds of a small logo's bytes. Keep it by default; when the user wants
 the SVG inlined or as small as possible, removing that `<metadata>` element doesn't change the picture.
 
@@ -79,6 +97,6 @@ the SVG inlined or as small as possible, removing that `<metadata>` element does
 
 ## Cost awareness
 
-Flat per-image pricing, billed to the user's fal.ai key: `generate` \$0.08 (`--model pro` \$0.30),
-`vectorize` \$0.01. Before a batch (several icons, logo variations), state the total estimate.
+Billed to the user's fal.ai key: `generate` \$0.08 flat (`--model pro` \$0.30, `--model gpt-image-2.6`
+roughly the same as standard but metered by tokens), `vectorize` \$0.01. Before a batch (several icons, logo variations), state the total estimate.
 For a matching icon set, generate them in one style family: same prompt skeleton, same `--colors`.

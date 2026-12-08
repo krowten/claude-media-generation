@@ -4,10 +4,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { file, Image, write } from 'bun'
 
-import { runSkill, pixelPng } from './run'
+import { runSkill, pixelGif, pixelPng } from './run'
 
 let dir: string
 let photo: string
+let gif: string
 let log: string
 
 type Submission = { endpoint: string; input: Record<string, any> }
@@ -29,6 +30,8 @@ beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'claude-media-generation-generate-'))
   photo = join(dir, 'photo.png')
   await new Image(pixelPng).resize(640, 480, { fit: 'fill' }).png().write(photo)
+  gif = join(dir, 'animation.gif')
+  await write(gif, pixelGif)
 })
 
 afterAll(() => rm(dir, { recursive: true, force: true }))
@@ -48,6 +51,15 @@ describe('invalid input never reaches the API', () => {
       ['generate', '--prompt', 'cat', '--output', 'x.png', '--model', 'nano-banana-2.1', '--quality', 'high'],
     ],
     ['JPEG cutout', ['remove-background', '--image-url', 'https://x/y.png', '--output', 'x.jpg']],
+    [
+      'GIF from a model that only makes stills',
+      ['generate', '--prompt', 'cat', '--output', 'x.gif', '--model', 'gpt-image-2.5'],
+    ],
+    ['frame count on a still', ['generate', '--prompt', 'cat', '--output', 'x.png', '--frames', '8']],
+    ['too many frames', ['generate', '--prompt', 'cat', '--output', 'x.gif', '--frames', '17']],
+    ['GIF cutout', ['generate', '--prompt', 'cat', '--output', 'x.gif', '--remove-background']],
+    ['resized GIF', ['generate', '--prompt', 'cat', '--output', 'x.gif', '--max-width', '200']],
+    ['reasoning on a model without it', ['generate', '--prompt', 'cat', '--output', 'x.png', '--reasoning', 'low']],
     [
       'two edit sources',
       ['edit', '--prompt', 'cat', '--output', 'x.png', '--source', 'a.png', '--image-url', 'https://x/y'],
@@ -164,6 +176,59 @@ describe('generate-image', () => {
     expect(result.stdout).toContain('Result URL')
   })
 
+  test('a .gif output goes to gpt-image-2.6 as an animation and is saved untouched', async () => {
+    log = join(dir, `log-${++n}`)
+    const output = out('gif')
+    const args = [
+      'generate',
+      '--prompt',
+      'a fox waving',
+      '--output',
+      output,
+      '--aspect-ratio',
+      '16:9',
+      '--frames',
+      '12',
+    ]
+    expect(generate('generate-image', args, '', gif).code).toBe(0)
+    expect(await submissions()).toEqual([
+      {
+        endpoint: 'openai/gpt-image-2.6/sunburst/text-to-image',
+        input: {
+          prompt: 'a fox waving',
+          image_size: { width: 688, height: 384 },
+          quality: 'medium',
+          num_images: 1,
+          output_format: 'gif',
+          frame_count: 12,
+          frame_duration_ms: 200,
+        },
+      },
+    ])
+    expect(await file(output).bytes()).toEqual(new Uint8Array(pixelGif))
+  })
+
+  test('a still that comes back for a .gif output is not saved under that name', async () => {
+    log = join(dir, `log-${++n}`)
+    const output = out('gif')
+    expect(generate('generate-image', ['generate', '--prompt', 'a fox', '--output', output]).code).toBe(1)
+    expect(await file(output).exists()).toBe(false)
+  })
+
+  test('edit animates a still with frames in the shape of the source', async () => {
+    log = join(dir, `log-${++n}`)
+    const args = ['edit', '--prompt', 'the tail sways', '--source', photo, '--output', out('gif'), '--reasoning', 'low']
+    expect(generate('generate-image', args, '', gif).code).toBe(0)
+    const [submission] = await submissions()
+    expect(submission?.endpoint).toBe('openai/gpt-image-2.6/sunburst/edit')
+    expect(submission?.input).toMatchObject({
+      image_size: { width: 592, height: 448 },
+      output_format: 'gif',
+      frame_count: 9,
+      reasoning_effort: 'low',
+    })
+  })
+
   test('a missing cutout fails instead of saving the opaque original', async () => {
     log = join(dir, `log-${++n}`)
     const output = out('png')
@@ -257,6 +322,29 @@ describe('generate-svg', () => {
     expect(Math.min(width, height)).toBeGreaterThan(256)
     expect(width * height).toBeLessThan(16_000_000)
     expect(bytes).toBeLessThan(5_000_000)
+  })
+
+  test('gpt-image-2.6 writes the palette into the prompt and leaves the background out', async () => {
+    log = join(dir, `log-${++n}`)
+    const svg = join(dir, 'lettered.svg')
+    await write(svg, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><text x="0" y="9">Hi</text></svg>')
+    const args = ['generate', '--model', 'gpt-image-2.6', '--prompt', 'A bakery logo.', '--colors', '#C2410C,fef3c7']
+    const result = generate('generate-svg', [...args, '--output', out('svg')], '', svg)
+    expect(result.code).toBe(0)
+    expect(await submissions()).toEqual([
+      {
+        endpoint: 'openai/gpt-image-2.6/sunburst/text-to-image',
+        input: {
+          prompt: 'A bakery logo. Use only these colors: #c2410c, #fef3c7.',
+          image_size: 'square_hd',
+          output_format: 'svg',
+          quality: 'medium',
+          background: 'transparent',
+          num_images: 1,
+        },
+      },
+    ])
+    expect(result.stdout).toContain('live <text>')
   })
 
   test('an HTML page is not saved as SVG', () => {

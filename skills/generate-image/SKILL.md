@@ -1,6 +1,6 @@
 ---
 name: generate-image
-description: Generate new raster images and edit existing ones via fal.ai (GPT Image 2.5, Nano Banana 2.1) — illustrations, product photos, hero art, UI mockups, background removal. Use whenever the user asks to generate/create/make an image, produce a photo or illustration for a page, get a before/after edit of an existing image ("add X", "remove Y", "change the color of Z" while keeping everything else the same), or strip/remove a background — even if they don't say "fal.ai" or name a model, and also when they do name one ("with Nano Banana", "use GPT Image"). For logos, icons, or anything that should ship as SVG, prefer the generate-svg skill.
+description: Generate new raster images, edit existing ones and make short animated GIFs via fal.ai (GPT Image 2.5 and 2.6, Nano Banana 2.1) — illustrations, product photos, hero art, UI mockups, background removal, a looping animated mascot, sticker, icon or loader. Use whenever the user asks to generate/create/make an image, produce a photo or illustration for a page, get a before/after edit of an existing image ("add X", "remove Y", "change the color of Z" while keeping everything else the same), strip/remove a background, or make or animate something as a GIF — even if they don't say "fal.ai" or name a model, and also when they do name one ("with Nano Banana", "use GPT Image"). For logos, icons, or anything that should ship as SVG, prefer the generate-svg skill; for real footage or anything longer than a couple of seconds, generate-video.
 compatibility: Claude Code with Bun 1.4 or later and a fal.ai API key in FAL_KEY.
 ---
 
@@ -30,25 +30,29 @@ it. Never `/tmp` or a folder next to the project.
 
 ```
 generate-image.ts generate --prompt "<description>" --output <path>
-  [--model gpt-image-2.5|nano-banana-2.1] [--aspect-ratio 1:1|2:3|3:2|3:4|4:3|4:5|5:4|9:16|16:9|21:9]
-  [--quality low|medium|high|xhigh|max] [--resolution 1K|2K|4K] [--remove-background]
-  [--format jpeg|png|webp] [--output-quality 1-100] [--max-width N]
+  [--model gpt-image-2.5|gpt-image-2.6|nano-banana-2.1] [--aspect-ratio 1:1|2:3|3:2|3:4|4:3|4:5|5:4|9:16|16:9|21:9]
+  [--quality low|medium|high|xhigh|max] [--resolution 1K|2K|4K] [--reasoning low|medium|high]
+  [--remove-background] [--format jpeg|png|webp] [--output-quality 1-100] [--max-width N]
+  [--frames 2-16] [--frame-duration 20-2000]      # only with a .gif output, see "Animated GIF"
 ```
 
 **If the user names a model, use it** ("with Nano Banana", "via GPT Image"). Otherwise pick:
 
 | Model | Cost (~1 MP) | Pick it for |
 |---|---|---|
-| `gpt-image-2.5` (default) | `--quality low` ~\$0.005 · `medium` (default) ~\$0.01 · `high` ~\$0.05 · `max` ~\$0.21 | almost everything: hero art, illustrations, product shots, anything with readable text, posters, UI mockups, diagrams. Top-ranked model for both generation and editing |
+| `gpt-image-2.5` (default) | `--quality low` ~\$0.006 · `medium` (default) ~\$0.013 · `high` ~\$0.05 · `max` ~\$0.21 | almost everything at `low` and `medium`: hero art, illustrations, product shots, readable text, posters, UI mockups, diagrams |
+| `gpt-image-2.6` | `low` ~\$0.025 · `medium` ~\$0.04 · `high` ~\$0.05 · `max` ~\$0.21 | animated GIFs (the only model that makes them), anything at `high` or above (same price as 2.5 there, and it ranks first for both generation and editing), dense text or a crowded layout that 2.5 got wrong, or when the user asks for it |
 | `nano-banana-2.1` | `--resolution 1K` (default) ~\$0.04 · `2K` ~\$0.06 · `4K` ~\$0.13 | images that must be physically large (2K/4K for print or full-bleed retina heroes), the same character or product kept consistent across several images, and photoreal scenes where a second opinion helps |
 
-`gpt-image-2.5` quality: `low` for drafts and peripheral filler, `medium` for normal page images, `high` when text in the image or fine detail is the point, `max` only when the user asks for the very best. Its pixel count stays around 1 MP; for more pixels use `nano-banana-2.1 --resolution 2K/4K` — there is no separate upscale tool.
+GPT Image quality: `low` for drafts and peripheral filler, `medium` for normal page images, `high` when text in the image or fine detail is the point, `max` only when the user asks for the very best. At `low` and `medium` 2.6 costs three to four times what 2.5 does, and for an ordinary page image the difference rarely shows, so stay on the default there. The pixel count stays around 1 MP; for more pixels use `nano-banana-2.1 --resolution 2K/4K` — there is no separate upscale tool.
+
+`--reasoning` (gpt-image-2.6 only) sets how much the model plans before it draws; it plans the most when the flag is left out. `low` is quicker and suits a focused change to an existing image (more planning can bring changes nobody asked for); keep the default for dense text, infographics and scenes where several things must relate correctly.
 
 **Wrong tool for vector deliverables:** everything here outputs raster pixels. A logo, icon set, or favicon that should scale cleanly belongs to the `generate-svg` skill (true SVG output).
 
-The output is always re-encoded on save in the format of the `--output` extension (`.jpg`/`.jpeg`, `.png` or `.webp`; anything else is rejected). `--format` is optional and must agree with the extension. Quality defaults to 85 — a ~1MP JPEG lands ~150–400KB. Use `--output-quality` / `--max-width` to control size directly instead of a separate resize/convert pass (see the `process-image` skill for that).
+A still is always re-encoded on save in the format of the `--output` extension (`.jpg`/`.jpeg`, `.png` or `.webp`; anything else but `.gif` is rejected). `--format` is optional and must agree with the extension. Quality defaults to 85 — a ~1MP JPEG lands ~150–400KB. Use `--output-quality` / `--max-width` to control size directly instead of a separate resize/convert pass (see the `process-image` skill for that).
 
-`--quality` only applies to `gpt-image-2.5` and `--resolution` only to `nano-banana-2.1`; passing either to the other model is an error. Unknown models, aspect ratios and out-of-range numbers fail before anything is sent, so nothing is billed for a typo.
+`--quality` only applies to the GPT Image models and `--resolution` only to `nano-banana-2.1`; passing either to the other model is an error. Unknown models, aspect ratios and out-of-range numbers fail before anything is sent, so nothing is billed for a typo.
 
 The script prints the saved path, dimensions, actual format and size, plus a temporary `Result URL` that can be passed straight to `--image-url` of a follow-up `edit` or `remove-background`.
 
@@ -57,6 +61,25 @@ The script prints the saved path, dimensions, actual format and size, plus a tem
 
 `--remove-background` strips the background right after generation (extra ~\$0.018 Bria call) and saves a transparent cutout — use for banner subjects, product shots, stickers. The output must be `.png` or `.webp` — a `.jpg` output is rejected up front, since JPEG has no alpha channel. If generation succeeds but background removal returns nothing, the script fails (it never saves the opaque original as if it were a cutout) and prints a `remove-background --image-url …` command that retries only the removal. A plain high-contrast studio background is auto-appended to the prompt for a clean cutout unless the prompt already mentions a background.
 
+## Animated GIF — a short loop from a prompt or from an existing image
+
+Give `generate` or `edit` an `--output` ending in `.gif` and gpt-image-2.6 returns an animation instead of a still (the model is picked for you; naming another one is an error):
+
+```
+generate-image.ts generate --prompt "<subject, how it moves, how the loop closes>" --output <path>.gif
+generate-image.ts edit --prompt "<what moves in this picture>" --source <image> --output <path>.gif
+  [--frames 2-16] [--frame-duration 20-2000] [--aspect-ratio …] [--quality …]
+```
+
+- **What it is good for:** a small flat or illustrated loop — an animated mascot, sticker, icon, loader, a logo that comes alive. It is 2 to 16 drawn frames (9 by default, 200 ms each), not footage: for a photographic scene, smooth motion or anything over about three seconds use the `generate-video` skill.
+- **`edit` animates a picture that already exists** and keeps its drawing, so it is the way to bring an existing mascot or illustration to life. Frames take the shape of the source.
+- **Prompt** the subject, the motion and the loop: say what moves, and that the last frame returns to the first pose. Name the page's background colour as the backdrop — a GIF can't be cut out afterwards (`--remove-background` is refused), and its own transparency has hard jagged edges. The drawn backdrop can land a shade off the hex you named, which shows as a faint square on the page: compare a corner pixel with the page colour.
+- **Size and cost:** each frame is about 512×512 px in the shape of `--aspect-ratio`. The whole animation is billed as one sheet of frames: ~\$0.04 at `--quality low` and ~\$0.06 at `medium` for 9 frames, about half more for 16. Draft at `low`.
+- **Check it before showing it** with the `process-video` skill: `sheet --source x.gif` lays the frames side by side, so a pose that jumps or a loop that doesn't close is easy to see.
+- **For the page**, a GIF is heavy (several hundred KB for nine small frames). Keep it where only an image works (a README, an email); on a site, `process-video encode --source x.gif --output x.webm` gives a looping `<video autoplay loop muted playsinline>` about a tenth of the size.
+
+The file is saved exactly as the model returned it, so `--format`, `--output-quality` and `--max-width` don't apply.
+
 ## edit — instruction-based edit of an EXISTING image
 
 The only way to get a true before/after of the *same* image — `generate` always draws a new subject, so two generations never share the same scene/face/product. Use `edit` to add, remove, or change one detail while everything else stays put.
@@ -64,14 +87,14 @@ The only way to get a true before/after of the *same* image — `generate` alway
 ```
 generate-image.ts edit --prompt "<what to change>" --output <path>
   (--source <path> | --image-url <url>)
-  [--model gpt-image-2.5|nano-banana-2.1] [--quality low|medium|high|xhigh|max] [--resolution 1K|2K|4K]
-  [--no-match-source-size]
+  [--model gpt-image-2.5|gpt-image-2.6|nano-banana-2.1] [--quality low|medium|high|xhigh|max]
+  [--resolution 1K|2K|4K] [--reasoning low|medium|high] [--no-match-source-size]
   [--format jpeg|png|webp] [--output-quality 1-100]
 ```
 
 Pass exactly one of `--source` or `--image-url`. A local source is read and checked before the paid call.
 
-Describe only the change ("add extended eyelashes", "remove the logo from the mug", "make the walls sage green") — the rest of the image is preserved by the model. `gpt-image-2.5` is the default and the top-ranked editor (same quality tiers and prices as `generate`); use `nano-banana-2.1` when the user asks for it or the result must be 2K/4K.
+Describe only the change ("add extended eyelashes", "remove the logo from the mug", "make the walls sage green") — the rest of the image is preserved by the model. `gpt-image-2.5` is the default (same quality tiers and prices as `generate`); `gpt-image-2.6` follows the same rule as there, and with it `--reasoning low` keeps a small change small. Use `nano-banana-2.1` when the user asks for it or the result must be 2K/4K.
 
 By default a result that came back larger than a local `--source` is shrunk to the exact source dimensions so a before/after pair lines up. It is never stretched to a different aspect ratio and never upscaled — that would fake detail the model didn't produce; the script keeps the native frame and says so. Editing a large source (say a 4K master)? Use `--model nano-banana-2.1 --resolution 2K` or `4K`, otherwise the edit comes back at ~1K. Pass `--no-match-source-size` to always keep the raw edited frame. Not applied with `--image-url`.
 
