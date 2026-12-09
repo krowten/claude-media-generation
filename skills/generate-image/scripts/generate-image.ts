@@ -5,7 +5,7 @@ import type { Model as ModelKey } from '../../../lib/models'
 import type { ResultFile } from '../../../lib/provider'
 
 import { parseArgs } from 'node:util'
-import { Image, write } from 'bun'
+import { Image, inflateSync, write } from 'bun'
 
 import { fail, intArg, oneOf, oneSource } from '../../../lib/cli'
 import { download, exitOnError, firstFile, localImage, resumeRequest, runModel } from '../../../lib/provider'
@@ -104,7 +104,7 @@ async function generateImage(
   prompt: string,
   aspectRatio: AspectRatio,
   model: Model,
-  settings: ReturnType<typeof modelSettings>,
+  settings: ReturnType<typeof modelSettings> & { background?: 'transparent' },
   gif: ReturnType<typeof animation>,
 ): Promise<ResultFile | undefined> {
   if (model === 'nano-banana-2.1')
@@ -119,6 +119,50 @@ async function generateImage(
 const BG_REMOVAL_PROMPT_HINT =
   'Plain solid uniform light-gray studio background, high contrast with the subject, ' +
   'no shadows, no gradients, subject fully inside the frame with margins on all sides.'
+
+// GPT Image draws transparency itself, and keeps glass see-through and fur soft where a cutout
+// made afterwards can't. Without these words it paints a whole scene and clears only the corners.
+const TRANSPARENT_PROMPT_HINT =
+  'The subject alone, isolated on a fully transparent background: no scene, no surface, no backdrop, ' +
+  'nothing else in the frame, with a margin on every side.'
+
+// A subject standing free leaves well over half the frame clear; a scene with cleared corners
+// leaves about a fifth, and an image that only turned translucent leaves nothing.
+const MIN_TRANSPARENT_SHARE = 0.25
+const THUMBNAIL_SIDE = 32
+
+// Bun.Image gives no pixel access, so the alpha channel is read from a small PNG copy:
+// 8-bit RGBA rows, each behind one of PNG's five predictor filters.
+async function transparentShare(bytes: Uint8Array): Promise<number> {
+  const side = THUMBNAIL_SIDE
+  const png = Buffer.from(await new Image(bytes).resize(side, side, { fit: 'fill' }).png().bytes())
+  if (png[24] !== 8 || png[25] !== 6) return 0 // no alpha channel at all
+  const idat = png.indexOf('IDAT') + 4
+  const data = inflateSync(png.subarray(idat + 2, idat + png.readUInt32BE(idat - 8))) // past the zlib header
+  const stride = side * 4
+  const pixels = new Uint8Array(stride * side)
+  let transparent = 0
+  for (let y = 0; y < side; y++) {
+    const filter = data[y * (stride + 1)] ?? 0
+    for (let x = 0; x < stride; x++) {
+      const left = x >= 4 ? pixels[y * stride + x - 4]! : 0
+      const up = y > 0 ? pixels[(y - 1) * stride + x]! : 0
+      const upLeft = x >= 4 && y > 0 ? pixels[(y - 1) * stride + x - 4]! : 0
+      const p = left + up - upLeft
+      const paeth =
+        Math.abs(p - left) <= Math.abs(p - up) && Math.abs(p - left) <= Math.abs(p - upLeft)
+          ? left
+          : Math.abs(p - up) <= Math.abs(p - upLeft)
+            ? up
+            : upLeft
+      const predicted = [0, left, up, (left + up) >> 1, paeth][filter] ?? 0
+      const value = (data[y * (stride + 1) + 1 + x]! + predicted) & 255
+      pixels[y * stride + x] = value
+      if (x % 4 === 3 && value < 128) transparent++
+    }
+  }
+  return transparent / (side * side)
+}
 
 // `keep` tells Bria in plain words what the cutout should hold ("only the woman", "without the lamp").
 async function removeBackgroundFromUrl(imageUrl: string, keep?: string): Promise<ResultFile | undefined> {
@@ -223,22 +267,36 @@ async function main() {
     const outputQuality = intArg('output-quality', values['output-quality'], 1, 100)
     const maxWidth = intArg('max-width', values['max-width'], 1, 16384)
 
+    // GPT Image is asked for a transparent background itself; Nano Banana has no such setting, so
+    // its picture gets a plain backdrop for the background remover.
+    const cutout = values['remove-background']
+    const drawsTransparency = cutout && model !== 'nano-banana-2.1'
     let prompt = values.prompt
-    if (values['remove-background'] && !/background|backdrop/i.test(prompt)) {
+    if (drawsTransparency && !/transparent/i.test(prompt)) prompt = `${prompt}. ${TRANSPARENT_PROMPT_HINT}`
+    else if (cutout && !drawsTransparency && !/background|backdrop/i.test(prompt))
       prompt = `${prompt}. ${BG_REMOVAL_PROMPT_HINT}`
-    }
 
-    let result = await generateImage(prompt, aspectRatio, model, settings, gif)
+    let result = await generateImage(
+      prompt,
+      aspectRatio,
+      model,
+      drawsTransparency ? { ...settings, background: 'transparent' } : settings,
+      gif,
+    )
     if (!result?.url) fail('No image was generated. Try rephrasing the prompt.')
 
-    if (values['remove-background']) {
-      const cutout = await removeBackgroundFromUrl(result.url)
-      if (!cutout?.url)
+    const cameCutOut =
+      drawsTransparency && (await transparentShare(await download(result.url))) >= MIN_TRANSPARENT_SHARE
+    if (drawsTransparency && !cameCutOut)
+      console.error('The model returned a full picture instead of a cutout, so its background is removed separately.')
+    if (cutout && !cameCutOut) {
+      const removed = await removeBackgroundFromUrl(result.url)
+      if (!removed?.url)
         fail(
           `The image was generated but background removal returned nothing. Retry only the removal:\n` +
             `  bun ${process.argv[1]} remove-background --image-url ${result.url} --output ${values.output}`,
         )
-      result = cutout
+      result = removed
     }
 
     const saved = await saveImage(result.url, values.output, { format, quality: outputQuality, maxWidth })

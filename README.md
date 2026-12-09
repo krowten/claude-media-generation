@@ -107,6 +107,7 @@ relying on them:
 | Image with `gpt-image-2.6` | ~$0.04 / image at `medium` (`low` ~$0.025, `high` ~$0.05, `max` ~$0.21) |
 | Animated GIF (`gpt-image-2.6`, 9 frames) | ~$0.06 at `medium` (~$0.04 at `low`) |
 | Image with `nano-banana-2.1` | ~$0.04 / image at 1K (~$0.06 at 2K, ~$0.13 at 4K) |
+| `generate --remove-background` with GPT Image | no extra cost: the model draws the transparency itself |
 | `remove-background` (Bria RMBG 2.0) | ~$0.018 / image |
 | `remove-background --keep` | ~$0.03 / image |
 | SVG `generate` (Recraft V4.1) | $0.08 / image |
@@ -197,6 +198,10 @@ milliseconds each (200 by default). `generate` draws it from the prompt and `edi
 existing picture. It suits a mascot, sticker, icon or loader; for footage use `generate-video`. The
 GIF is saved as the model returned it, and `process-video encode` turns it into a looping WebM about
 a tenth of the size.
+
+`generate --remove-background` returns a transparent cutout. GPT Image draws the transparency itself,
+so glass stays see-through and fur keeps a soft edge; the script checks the result and falls back to
+Bria background removal when the model returned a full picture, and always for Nano Banana.
 
 `remove-background` works on any existing photo, people included. When a picture has several
 subjects, `--keep "only the woman on the left"` tells the model in plain words what to cut out.

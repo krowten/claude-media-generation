@@ -21,6 +21,10 @@ All notable changes to this plugin are documented here. Format follows
 
 ### Changed
 
+- `generate --remove-background` with the GPT Image models now asks the model for a transparent
+  background instead of cutting the picture out afterwards: one call, no Bria charge, see-through
+  glass and soft edges. The script checks that at least a quarter of the frame came back transparent
+  and otherwise removes the background with Bria as before. Nano Banana keeps the two-step path.
 - GPT Image 2.5 prices in the docs follow its measured token use: ~$0.006 at `low` and ~$0.013 at
   `medium`.
 - Dependencies updated (`@fal-ai/client` 1.11).

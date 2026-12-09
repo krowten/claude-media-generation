@@ -229,6 +229,44 @@ describe('generate-image', () => {
     })
   })
 
+  test('a cutout is drawn transparent by GPT Image itself, with no second call', async () => {
+    log = join(dir, `log-${++n}`)
+    const disc = join(dir, 'disc.svg')
+    await write(disc, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="3"/></svg>')
+    const cutout = join(dir, 'disc.png')
+    expect(runSkill('process-image', ['resize', '--source', disc, '--output', cutout, '--width', '256']).code).toBe(0)
+
+    const output = out('webp')
+    const args = ['generate', '--prompt', 'a mug', '--output', output, '--remove-background']
+    expect(generate('generate-image', args, '', cutout).code).toBe(0)
+    const sent = await submissions()
+    expect(sent.map(s => s.endpoint)).toEqual(['openai/gpt-image-2.5/sunburst/text-to-image'])
+    expect(sent[0]?.input.background).toBe('transparent')
+    expect(sent[0]?.input.prompt).toContain('a mug. The subject alone, isolated on a fully transparent background')
+  })
+
+  test('a picture that came back without transparency still gets its background removed', async () => {
+    log = join(dir, `log-${++n}`)
+    const args = ['generate', '--prompt', 'a mug', '--output', out('png'), '--remove-background']
+    const result = generate('generate-image', args)
+    expect(result.code).toBe(0)
+    expect((await submissions()).map(s => s.endpoint)).toEqual([
+      'openai/gpt-image-2.5/sunburst/text-to-image',
+      'fal-ai/bria/background/remove',
+    ])
+    expect(result.stderr).toContain('instead of a cutout')
+  })
+
+  test('nano-banana gets a plain backdrop and the background remover', async () => {
+    log = join(dir, `log-${++n}`)
+    const args = ['generate', '--prompt', 'a mug', '--output', out('png'), '--remove-background']
+    expect(generate('generate-image', [...args, '--model', 'nano-banana-2.1']).code).toBe(0)
+    const sent = await submissions()
+    expect(sent.map(s => s.endpoint)).toEqual(['google/nano-banana-2.1', 'fal-ai/bria/background/remove'])
+    expect(sent[0]?.input.prompt).toContain('light-gray studio background')
+    expect(sent[0]?.input.background).toBeUndefined()
+  })
+
   test('a missing cutout fails instead of saving the opaque original', async () => {
     log = join(dir, `log-${++n}`)
     const output = out('png')

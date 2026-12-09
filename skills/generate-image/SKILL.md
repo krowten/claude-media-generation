@@ -59,7 +59,13 @@ The script prints the saved path, dimensions, actual format and size, plus a tem
 **A paid result is never lost.** As soon as fal.ai accepts a job the script prints its request ID and a ready `resume --model … --request-id … --output …` command on stderr. If the download fails or the run is interrupted, run that command — it fetches the already-paid result. Don't rerun the original command: that generates (and bills) again.
 
 
-`--remove-background` strips the background right after generation (extra ~\$0.018 Bria call) and saves a transparent cutout — use for banner subjects, product shots, stickers. The output must be `.png` or `.webp` — a `.jpg` output is rejected up front, since JPEG has no alpha channel. If generation succeeds but background removal returns nothing, the script fails (it never saves the opaque original as if it were a cutout) and prints a `remove-background --image-url …` command that retries only the removal. A plain high-contrast studio background is auto-appended to the prompt for a clean cutout unless the prompt already mentions a background.
+`--remove-background` saves a transparent cutout — use for banner subjects, product shots, stickers. The output must be `.png` or `.webp` — a `.jpg` output is rejected up front, since JPEG has no alpha channel.
+
+- **With the GPT Image models the model draws the transparency itself**, in the same call and at no extra cost. Glass, smoke and soft shadows can come back see-through and fur keeps its fine edge, which a cutout made afterwards can't do; how transparent the glass ends up is the model's call, so say so in the prompt when it matters ("the glass is see-through"). The script adds the words that make it draw the subject alone (unless the prompt already says "transparent"), so describe only the subject: a scene, a surface or a table in the prompt comes back as part of the picture.
+- **The script checks that the result really is a cutout.** If the model painted a full picture anyway, or `--model nano-banana-2.1` is used (it has no transparent output), the background is removed in a second step with Bria (extra ~\$0.018; the script says when this happened). That step keeps the main subject with a hard edge and fills glass in.
+- Look at the cutout over the page's colour before showing it. If an unwanted surface or shadow came along, cut it again from the saved file with `remove-background --source … --keep "<the subject>"`.
+
+If background removal returns nothing, the script fails (it never saves the opaque original as if it were a cutout) and prints a `remove-background --image-url …` command that retries only the removal.
 
 ## Animated GIF — a short loop from a prompt or from an existing image
 
@@ -108,4 +114,4 @@ generate-image.ts remove-background --output <path>.png|.webp
 
 Works on any existing photo or picture, including photos of people. Bria keeps what it judges to be the main subject. When the image has several people or objects, or the user names what to keep, pass `--keep` with a short plain-English description: `--keep "only the woman on the left"`, `--keep "the person and the dog"`, `--keep "without the lamp"`. It costs ~\$0.03 instead of ~\$0.018.
 
-Uses Bria RMBG 2.0 (~\$0.018/image), outputs a cutout with transparency — for product photos, compositing, or isolating a subject in an image you already have. If you're about to *generate* a new image that needs a transparent background, prefer `generate --remove-background` instead — prompting the model for a clean high-contrast backdrop gives RMBG a much better cutout than removing the background from an arbitrary existing photo.
+Uses Bria RMBG 2.0 (~\$0.018/image), outputs a cutout with transparency — for product photos, compositing, or isolating a subject in an image you already have. If you're about to *generate* a new image that needs a transparent background, use `generate --remove-background` instead: the model then draws the transparency itself, which beats removing a background afterwards.
