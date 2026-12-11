@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Image generation and editing: GPT Image 2.5 and 2.6 (which also animates GIFs), Nano Banana 2.1
+// Image generation and editing: GPT Image 2.5 and 2.6 (which also animates GIFs), Nano Banana 3 and 2.1
 // and Bria background removal. Argv in, a verified image file on disk out.
 import type { Model as ModelKey } from '../../../lib/models'
 import type { ResultFile } from '../../../lib/provider'
@@ -11,13 +11,15 @@ import { fail, intArg, oneOf, oneSource } from '../../../lib/cli'
 import { download, exitOnError, firstFile, localImage, resumeRequest, runModel } from '../../../lib/provider'
 
 const ASPECT_RATIOS = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'] as const
-const MODELS = ['gpt-image-2.5', 'gpt-image-2.6', 'nano-banana-2.1'] as const
+const MODELS = ['gpt-image-2.5', 'gpt-image-2.6', 'nano-banana-3', 'nano-banana-2.1'] as const
 // `resume` only accepts this script's own models, so a mistyped key fails with a clear message.
 const RESUME_MODELS = [
   'gpt-image-2.5',
   'gpt-image-2.5-edit',
   'gpt-image-2.6',
   'gpt-image-2.6-edit',
+  'nano-banana-3',
+  'nano-banana-3-edit',
   'nano-banana-2.1',
   'nano-banana-2.1-edit',
   'remove-background',
@@ -67,11 +69,11 @@ function modelSettings(
   resolution: string | undefined,
   reasoning: string | undefined,
 ): { quality: Quality; reasoning_effort?: (typeof REASONING)[number] } | { resolution: Resolution } {
-  if (quality !== undefined && model === 'nano-banana-2.1') fail('--quality only applies to the gpt-image models')
-  if (resolution !== undefined && model !== 'nano-banana-2.1')
-    fail('--resolution only applies to --model nano-banana-2.1')
+  const isGpt = model.startsWith('gpt-image')
+  if (quality !== undefined && !isGpt) fail('--quality only applies to the gpt-image models')
+  if (resolution !== undefined && isGpt) fail('--resolution only applies to the nano-banana models')
   if (reasoning !== undefined && model !== 'gpt-image-2.6') fail('--reasoning only applies to --model gpt-image-2.6')
-  if (model === 'nano-banana-2.1') return { resolution: oneOf('resolution', resolution ?? '1K', RESOLUTIONS) }
+  if (!isGpt) return { resolution: oneOf('resolution', resolution ?? '1K', RESOLUTIONS) }
   return {
     quality: oneOf('quality', quality ?? 'medium', QUALITIES),
     ...(reasoning !== undefined ? { reasoning_effort: oneOf('reasoning', reasoning, REASONING) } : {}),
@@ -107,7 +109,7 @@ async function generateImage(
   settings: ReturnType<typeof modelSettings> & { background?: 'transparent' },
   gif: ReturnType<typeof animation>,
 ): Promise<ResultFile | undefined> {
-  if (model === 'nano-banana-2.1')
+  if (!model.startsWith('gpt-image'))
     return firstFile(await runModel(model, { prompt, aspect_ratio: aspectRatio, num_images: 1, ...settings }))
   const [w = 1, h = 1] = aspectRatio.split(':').map(Number)
   const imageSize = gif ? gifFrameSize(w, h) : gptImageSize(aspectRatio)
@@ -208,7 +210,7 @@ async function saveImage(
       console.error(
         `Note: kept the model's native ${width}x${height} instead of matching the source ${target.width}x${target.height}` +
           (sameAspect
-            ? ' (upscaling adds no detail — nano-banana-2.1 with --resolution 2K/4K returns more pixels)'
+            ? ' (upscaling adds no detail — nano-banana-3 with --resolution 2K/4K returns more pixels)'
             : ' (different aspect ratio, would distort)'),
       )
   } else if (opts.maxWidth && width > opts.maxWidth) {
@@ -267,8 +269,8 @@ async function main() {
     const outputQuality = intArg('output-quality', values['output-quality'], 1, 100)
     const maxWidth = intArg('max-width', values['max-width'], 1, 16384)
 
-    // GPT Image is asked for a transparent background itself; Nano Banana has no such setting, so
-    // its picture gets a plain backdrop for the background remover.
+    // GPT Image and Nano Banana 3 are asked for a transparent background themselves; Nano Banana 2.1
+    // has no such setting, so its picture gets a plain backdrop for the background remover.
     const cutout = values['remove-background']
     const drawsTransparency = cutout && model !== 'nano-banana-2.1'
     let prompt = values.prompt

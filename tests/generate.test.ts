@@ -257,7 +257,17 @@ describe('generate-image', () => {
     expect(result.stderr).toContain('instead of a cutout')
   })
 
-  test('nano-banana gets a plain backdrop and the background remover', async () => {
+  test('nano-banana-3 draws the cutout itself, like GPT Image', async () => {
+    log = join(dir, `log-${++n}`)
+    const cutout = join(dir, 'disc.png')
+    const args = ['generate', '--prompt', 'a mug', '--output', out('png'), '--remove-background']
+    expect(generate('generate-image', [...args, '--model', 'nano-banana-3'], '', cutout).code).toBe(0)
+    const sent = await submissions()
+    expect(sent.map(s => s.endpoint)).toEqual(['google/nano-banana-3'])
+    expect(sent[0]?.input).toMatchObject({ background: 'transparent', resolution: '1K', aspect_ratio: '1:1' })
+  })
+
+  test('nano-banana-2.1 gets a plain backdrop and the background remover', async () => {
     log = join(dir, `log-${++n}`)
     const args = ['generate', '--prompt', 'a mug', '--output', out('png'), '--remove-background']
     expect(generate('generate-image', [...args, '--model', 'nano-banana-2.1']).code).toBe(0)

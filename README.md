@@ -2,14 +2,14 @@
 
 Image, SVG and video generation for Claude Code. Claude can't generate images on its own, and this
 plugin adds that. Ask for a hero image, an SVG logo or a looping background video, and Claude Code
-writes the file into your project. Generation runs on fal.ai (GPT Image 2.5 and 2.6, Nano Banana 2.1, Recraft,
+writes the file into your project. Generation runs on fal.ai (GPT Image 2.5 and 2.6, Nano Banana 3, Recraft,
 MiniMax H3 Max, Kling, Seedance, Veo); resizing, conversion and compression run locally, so the result is ready to ship.
 
 <img width="960" alt="Claude Code on the left generates a looping hero video and an SVG logo from one prompt; the coffee shop page on the right fills in as the files arrive" src="https://github.com/user-attachments/assets/6243e8c4-3003-4da8-b7a1-cba295910f29" />
 
 | Skill | What it does |
 | --- | --- |
-| `generate-image` | Generate images from a prompt with GPT Image 2.5, 2.6 or Nano Banana 2.1, edit an existing image, remove backgrounds, make short animated GIFs |
+| `generate-image` | Generate images from a prompt with GPT Image 2.5, 2.6 or Nano Banana 3, edit an existing image, remove backgrounds, make short animated GIFs |
 | `generate-svg` | Generate real SVG logos, icons and illustrations with Recraft V4.1 or GPT Image 2.6, vectorize a raster image |
 | `generate-video` | Text-to-video, image-to-video, transitions, multi-keyframe clips and seamless loops with MiniMax H3 Max, Kling 4 or Seedance 2.5, extend a clip with Veo 3.1 |
 | `process-image` | Resize, convert to WebP/AVIF, rotate/flip, adjust colors, blur-up placeholders, PNGs and favicons from SVG. Free and offline |
@@ -106,7 +106,7 @@ relying on them:
 | Image with `gpt-image-2.5` (default, `--quality medium`) | ~$0.013 / image (`low` ~$0.006, `high` ~$0.05, `max` ~$0.21) |
 | Image with `gpt-image-2.6` | ~$0.04 / image at `medium` (`low` ~$0.025, `high` ~$0.05, `max` ~$0.21) |
 | Animated GIF (`gpt-image-2.6`, 9 frames) | ~$0.06 at `medium` (~$0.04 at `low`) |
-| Image with `nano-banana-2.1` | ~$0.04 / image at 1K (~$0.06 at 2K, ~$0.13 at 4K) |
+| Image with `nano-banana-3` (or `nano-banana-2.1`) | ~$0.04 / image at 1K (~$0.06 at 2K, ~$0.13 at 4K) |
 | `generate --remove-background` with GPT Image | no extra cost: the model draws the transparency itself |
 | `remove-background` (Bria RMBG 2.0) | ~$0.018 / image |
 | `remove-background --keep` | ~$0.03 / image |
@@ -161,18 +161,18 @@ These are the CLIs Claude runs. You rarely need them directly, but they list eve
 
 ### `generate-image`: AI image generation, editing and background removal
 
-Generates and edits raster images with GPT Image 2.5 (the default), GPT Image 2.6 or Nano Banana 2.1,
+Generates and edits raster images with GPT Image 2.5 (the default), GPT Image 2.6 or Nano Banana 3,
 removes backgrounds with Bria RMBG 2.0, and makes short animated GIFs with GPT Image 2.6.
 
 ```sh
 generate-image.ts generate --prompt "<description>" --output <path>
-  [--model gpt-image-2.5|gpt-image-2.6|nano-banana-2.1] [--aspect-ratio 1:1|2:3|3:2|3:4|4:3|4:5|5:4|9:16|16:9|21:9]
+  [--model gpt-image-2.5|gpt-image-2.6|nano-banana-3|nano-banana-2.1] [--aspect-ratio 1:1|2:3|3:2|3:4|4:3|4:5|5:4|9:16|16:9|21:9]
   [--quality low|medium|high|xhigh|max] [--resolution 1K|2K|4K] [--reasoning low|medium|high]
   [--remove-background] [--format jpeg|png|webp] [--output-quality 1-100] [--max-width N]
   [--frames 2-16] [--frame-duration 20-2000]
 
 generate-image.ts edit --prompt "<what to change>" --output <path>
-  (--source <path> | --image-url <url>) [--model gpt-image-2.5|gpt-image-2.6|nano-banana-2.1]
+  (--source <path> | --image-url <url>) [--model gpt-image-2.5|gpt-image-2.6|nano-banana-3|nano-banana-2.1]
   [--quality …] [--resolution …] [--reasoning …] [--no-match-source-size] [--format jpeg|png|webp]
   [--output-quality 1-100] [--frames 2-16] [--frame-duration 20-2000]
 
@@ -184,12 +184,12 @@ generate-image.ts resume --model <key> --request-id <id> --output <path>
 ```
 
 The output extension (`.jpg`, `.png`, `.webp`) sets the encoding, and `--format`, if given, has to
-match it. `--quality` works with the GPT Image models only and `--resolution` with `nano-banana-2.1`
+match it. `--quality` works with the GPT Image models only and `--resolution` with the Nano Banana models
 only; passing either to the other model is an error. GPT Image 2.5 costs about a cent per image at
 medium quality and is the default. GPT Image 2.6 ranks first for generation and editing but costs
 three to four times as much at `low` and `medium` (the same from `high` up), so Claude keeps it for
 high-quality renders, dense text and GIFs; `--reasoning` sets how much it plans before drawing. Nano
-Banana 2.1 is the choice for 2K/4K output and for keeping one character or product consistent across
+Banana 3 is the choice for 2K/4K output and for keeping one character or product consistent across
 images.
 
 An `--output` ending in `.gif` makes `generate` and `edit` return an animation from GPT Image 2.6: 2
@@ -200,8 +200,9 @@ GIF is saved as the model returned it, and `process-video encode` turns it into 
 a tenth of the size.
 
 `generate --remove-background` returns a transparent cutout. GPT Image draws the transparency itself,
-so glass stays see-through and fur keeps a soft edge; the script checks the result and falls back to
-Bria background removal when the model returned a full picture, and always for Nano Banana.
+so glass can stay see-through and fur keeps a soft edge; the script checks the result and falls back to
+Bria background removal when the model returned a full picture, and always for Nano Banana 2.1.
+Nano Banana 3 draws transparency itself too.
 
 `remove-background` works on any existing photo, people included. When a picture has several
 subjects, `--keep "only the woman on the left"` tells the model in plain words what to cut out.

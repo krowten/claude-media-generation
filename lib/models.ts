@@ -8,6 +8,8 @@ export const ENDPOINTS = {
   'gpt-image-2.6-edit': 'openai/gpt-image-2.6/sunburst/edit',
   'nano-banana-2.1': 'google/nano-banana-2.1',
   'nano-banana-2.1-edit': 'google/nano-banana-2.1/edit',
+  'nano-banana-3': 'google/nano-banana-3',
+  'nano-banana-3-edit': 'google/nano-banana-3/edit',
   'remove-background': 'fal-ai/bria/background/remove',
   'recraft-svg': 'fal-ai/recraft/v4.1/text-to-vector',
   'recraft-svg-pro': 'fal-ai/recraft/v4.1/pro/text-to-vector',

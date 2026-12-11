@@ -4,6 +4,14 @@ All notable changes to this plugin are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] — 2026-12-11
+
+### Added
+
+- **Nano Banana 3** in `generate-image` (`--model nano-banana-3`, for `generate` and `edit`). It is now
+  the Nano Banana the skill reaches for; `nano-banana-2.1` still works. With `--remove-background` it
+  draws the transparent background itself, like GPT Image, with the same check and Bria fallback.
+
 ## [1.1.0] — 2026-12-08
 
 ### Added

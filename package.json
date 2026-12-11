@@ -1,9 +1,9 @@
 {
   "name": "claude-media-generation",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
-  "description": "Image, SVG and video generation for Claude Code: GPT Image 2.5 and 2.6, Nano Banana 2.1, Recraft, MiniMax H3 Max, Kling, Seedance and Veo via fal.ai, plus offline image and video post-processing for web design, including scroll- and cursor-driven animation.",
+  "description": "Image, SVG and video generation for Claude Code: GPT Image 2.5 and 2.6, Nano Banana 3, Recraft, MiniMax H3 Max, Kling, Seedance and Veo via fal.ai, plus offline image and video post-processing for web design, including scroll- and cursor-driven animation.",
   "keywords": [
     "claude-code",
     "claude-skills",
